@@ -19,7 +19,10 @@ ekf_filter_node:
     world_frame: odom
 
     # --------------------------------------------------------------------------
-    # RADODOMETRIE
+    # RADODOMETRIE (20 Hz von base_node)
+    # 2D-Modus: vz, vroll, vpitch deaktiviert (beseitigt 1e6-Kovarianz-Warnung).
+    # vyaw (R=0.50) bleibt als Backup aktiv; im Normalbetrieb dominiert der
+    # 100-Hz-Xsens-Gyro (R=0.0004, >99.9% Gewicht).
     # --------------------------------------------------------------------------
     odom0: /odom
     odom0_queue_size: 20
@@ -34,37 +37,33 @@ ekf_filter_node:
     odom0_config: [
       false, false, false,
       false, false, false,
-      true,  true,  true,
-      true, true, true,
-      false, false, false
+      true,  true,  false,
+      false, false, true,
+      false, false, false,
     ]
 
-    odom0_pose_rejection_threshold: 5.0
-    odom0_twist_rejection_threshold: 2.0
+    odom0_pose_rejection_threshold: 10.0
+    odom0_twist_rejection_threshold: 10.0
 
     # --------------------------------------------------------------------------
-    # RTK-GPS über navsat_transform_node
-    # Optional: Wenn /odometry/gps fehlt, läuft der EKF trotzdem weiter.
+    # RTK-GPS über navsat_transform_node (aktuell deaktiviert; bei Bedarf aktivieren)
     # --------------------------------------------------------------------------
-    odom1: /odometry/gps
-    odom1_queue_size: 10
-    odom1_differential: false
-    odom1_relative: false
-
-    # Nur globale x/y-Position aus RTK-GPS
-    odom1_config: [
-      false,  false,  false,
-      false, false, false,
-      false, false, false,
-      false, false, false,
-      false, false, false
-    ]
-
-    odom1_pose_rejection_threshold: 1.0
-    odom1_twist_rejection_threshold: 1.0
+    # odom1: /odometry/gps
+    # odom1_queue_size: 10
+    # odom1_differential: false
+    # odom1_relative: false
+    # odom1_config: [
+    #   true,  true,  false,
+    #   false, false, false,
+    #   false, false, false,
+    #   false, false, false,
+    #   false, false, false,
+    # ]
+    # odom1_pose_rejection_threshold: 5.0
+    # odom1_twist_rejection_threshold: 5.0
 
     # --------------------------------------------------------------------------
-    # IMU
+    # IMU (100 Hz Xsens MTi; URDF TF base_link -> xsens_mti_link hat rpy="pi 0 0")
     # --------------------------------------------------------------------------
     imu0: /imu/data
     imu0_queue_size: 50
@@ -72,16 +71,40 @@ ekf_filter_node:
     imu0_relative: false
     imu0_remove_gravitational_acceleration: true
 
-    # Nur yaw-rate aus Gyro-Z
+    # Nur yaw-rate aus Gyro-Z (wird über URDF-TF automatisch in base_footprint gedreht)
     imu0_config: [
       false, false, false,
       false, false, false,
       false, false, false,
       false, false, true,
-      false,  false, false
+      false, false, false,
     ]
 
-    imu0_pose_rejection_threshold: 0.8
-    imu0_twist_rejection_threshold: 1.5
+    imu0_pose_rejection_threshold: 5.0
+    imu0_twist_rejection_threshold: 8.0
+
+    # --------------------------------------------------------------------------
+    # Abgestimmte Process-Noise-Kovarianz (15x15)
+    # Hohes Q_vx (0.80) kompensiert R_vx=0.10 -> ~50 ms Latenz statt ~400 ms.
+    # Hohes Q_vyaw (0.50) + Xsens R=0.0004 -> <20 ms Gierraten-Latenz.
+    # Sehr kleines Q_ax/ay/az (0.001) verhindert Brems-Windup / lineare Rampen.
+    # --------------------------------------------------------------------------
+    process_noise_covariance: [
+      0.05,  0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,
+      0.0,   0.05,  0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,
+      0.0,   0.0,   0.06,  0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,
+      0.0,   0.0,   0.0,   0.03,  0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,
+      0.0,   0.0,   0.0,   0.0,   0.03,  0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,
+      0.0,   0.0,   0.0,   0.0,   0.0,   0.06,  0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,
+      0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.80,  0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,
+      0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.05,  0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,
+      0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.04,  0.0,   0.0,   0.0,   0.0,   0.0,   0.0,
+      0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.01,  0.0,   0.0,   0.0,   0.0,   0.0,
+      0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.01,  0.0,   0.0,   0.0,   0.0,
+      0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.50,  0.0,   0.0,   0.0,
+      0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.001, 0.0,   0.0,
+      0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.001, 0.0,
+      0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.001,
+    ]
 
     use_control: false
